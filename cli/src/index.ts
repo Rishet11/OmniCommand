@@ -112,6 +112,23 @@ function splitNaturalArgs(args: string[], separator: string) {
     };
 }
 
+// Shared preflight so every engine reports the same friendly error for a
+// missing, empty, or directory input instead of a raw ENOENT/engine error.
+export function preflightInput(inputFile: string): void {
+    let st: fs.Stats;
+    try {
+        st = fs.statSync(inputFile);
+    } catch {
+        throw new Error(`File not found: ${inputFile}`);
+    }
+    if (st.isDirectory()) {
+        throw new Error(`"${inputFile}" is a directory, not a file.`);
+    }
+    if (st.size === 0) {
+        throw new Error(`File is empty (0 bytes): ${inputFile}`);
+    }
+}
+
 async function executeEngine(inputFile: string, actionType: ActionType, options: ProcessOptions): Promise<BatchResult> {
     if (!options.quiet && !options.json && !options.dryRun) {
         console.log(chalk.gray(`\nAnalyzing ${inputFile}...`));
@@ -128,13 +145,16 @@ async function executeEngine(inputFile: string, actionType: ActionType, options:
         }).start();
 
     try {
+        // Real runs validate the input here; dry-run stays a pure preview so users
+        // can inspect what *would* happen before the files exist.
+        if (!options.dryRun) preflightInput(inputFile);
         const ext = path.extname(inputFile).toLowerCase();
         let outputPath = '';
 
         // Supported formats
         const imageExts = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.tiff', '.bmp', '.ico'];
         const videoExts = ['.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.3gp', '.mp3', '.wav', '.aac', '.flac', '.m4a', '.ogg', '.opus'];
-        const documentExts = ['.pdf', '.docx', '.doc', '.pptx', '.xlsx', '.rtf', '.txt', '.md', '.markdown'];
+        const documentExts = ['.pdf', '.docx', '.doc', '.pptx', '.xlsx', '.rtf', '.txt', '.md', '.markdown', '.html', '.htm'];
 
         options.actionType = actionType;
         const targetFormat = options.targetFormat || ext.replace('.', '');
@@ -442,6 +462,7 @@ program
   .description('Verify system dependencies (ffmpeg, sharp, pandoc)')
   .action(async () => {
     console.log(chalk.bold.underline('\nOmniCommand System Health Check\n'));
+    let critical = false;
     
     // 1. Node.js Check
     validateNodeVersion(true);
@@ -458,9 +479,11 @@ program
             });
             console.log(`✅ ${chalk.bold('ffmpeg')}   (${ffmpegVersion})`);
         } catch {
+            critical = true;
             console.log(`⚠️ ${chalk.bold('ffmpeg')}   bundled binary could not be executed`);
         }
     } else {
+        critical = true;
         console.log(`✗ ${chalk.bold('ffmpeg')}   bundled binary not found`);
     }
 
@@ -470,6 +493,7 @@ program
         const sharpVersion = sharpModule.default?.versions?.sharp || 'installed';
         console.log(`✅ ${chalk.bold('sharp')}    (version ${sharpVersion})`);
     } catch (error) {
+        critical = true;
         console.log(`✗ ${chalk.bold('sharp')}    unavailable: ${(error as Error).message}`);
     }
 
@@ -483,13 +507,18 @@ program
         });
         console.log(`✅ ${chalk.bold('pandoc')}   (${pandocVersion})`);
     } catch {
-        console.log(`ℹ️ ${chalk.bold('pandoc')}   not installed on PATH; PDF text extraction still works, but non-PDF document conversion needs Pandoc.`);
+        console.log(`ℹ️ ${chalk.bold('pandoc')}   not installed on PATH; DOCX→Markdown/text still works via the built-in converter, but PPT/XLSX/RTF conversion and richer DOCX output need Pandoc.`);
     }
 
     const geminiConfigured = !!(process.env.GEMINI_API_KEY || getConfig('GEMINI_API_KEY'));
     console.log(geminiConfigured
         ? chalk.green('\nGemini API key is configured for --refine.\n')
         : chalk.yellow('\nGemini API key is not configured. --refine will fail until you set GEMINI_API_KEY.\n'));
+
+    if (critical) {
+        console.log(chalk.red('\n✗ Some core dependencies did not pass. omx may be unusable.\n  Fix them, then run omx doctor again.\n'));
+        process.exit(1);
+    }
   });
 
 // Helper to strictly enforce the >=20.3.0 Node rule programmatically
@@ -522,7 +551,7 @@ program
             console.log(val);
         } else {
             console.error(chalk.yellow(`\n⚠️  No value set for "${key}". Set it with: omx config set ${key} <value>\n`));
-            process.exit(1);
+            process.exit(2);
         }
         return;
     }
