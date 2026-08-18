@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll } from 'vitest';
 import { spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
@@ -206,5 +206,24 @@ describe('CLI integration — utility commands', () => {
         const res2 = runCLI(['config', 'set', 'KEY']); // missing val
         expect(res2.exitCode).toBe(2);
         expect(res2.stderr).toContain('Missing value');
+    });
+});
+
+describe('CLI integration — html/htm input acceptance', () => {
+    beforeAll(() => {
+        const src = path.resolve('./src/__tests__/fixtures/unicode.html');
+        const dst = path.resolve('./__html_input_test.html');
+        if (!fs.existsSync(dst)) fs.copyFileSync(src, dst);
+        outputs.push(dst);
+    });
+
+    it('accepts an .html input and converts to markdown', () => {
+        const html = path.resolve('./__html_input_test.html');
+        const md = html.replace('.html', '_convert.md');
+        outputs.push(md);
+        const { exitCode } = runCLI(['convert', html, 'to', 'md', '--overwrite', '--quiet']);
+        expect(exitCode).toBe(0);
+        expect(fs.existsSync(md)).toBe(true);
+        expect(fs.readFileSync(md, 'utf-8')).toContain('café');
     });
 });

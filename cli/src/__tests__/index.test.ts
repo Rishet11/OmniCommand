@@ -1,9 +1,47 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'module';
-import { formatAction, getCompletionScript, suggestFormat, summarizeResults, validateNodeVersion } from '../index.js';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { formatAction, getCompletionScript, preflightInput, suggestFormat, summarizeResults, validateNodeVersion } from '../index.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../../package.json');
+
+describe('preflightInput', () => {
+    it('accepts an existing non-empty file', () => {
+        const f = path.join(os.tmpdir(), 'omx_preflight_ok.txt');
+        fs.writeFileSync(f, 'hello');
+        try {
+            expect(() => preflightInput(f)).not.toThrow();
+        } finally {
+            fs.unlinkSync(f);
+        }
+    });
+
+    it('rejects a missing file with a friendly message', () => {
+        expect(() => preflightInput('/no/such/omx_missing.png')).toThrow('File not found');
+    });
+
+    it('rejects a zero-byte file as empty', () => {
+        const f = path.join(os.tmpdir(), 'omx_preflight_empty.txt');
+        fs.writeFileSync(f, '');
+        try {
+            expect(() => preflightInput(f)).toThrow('empty');
+        } finally {
+            fs.unlinkSync(f);
+        }
+    });
+
+    it('rejects a directory', () => {
+        const d = fs.mkdtempSync(path.join(os.tmpdir(), 'omx_preflight_dir-'));
+        try {
+            expect(() => preflightInput(d)).toThrow('directory');
+        } finally {
+            fs.rmSync(d, { recursive: true, force: true });
+        }
+    });
+});
 
 describe('index helpers', () => {
     describe('formatAction', () => {

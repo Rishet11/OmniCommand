@@ -193,7 +193,7 @@ describe('processDocument — TXT/DOCX to PDF pandoc args', () => {
         }
     });
 
-    it('DOCX → Markdown calls pandoc (mock)', async () => {
+    it('DOCX → Markdown uses the bundled JS converter (no pandoc required)', async () => {
         const opts = { actionType: 'convert', overwrite: true, quiet: true };
         const execMock = vi.mocked(child_process.execFile).mockImplementation((cmd, args, cb) => {
             if (cb) (cb as any)(null, '', '');
@@ -203,7 +203,14 @@ describe('processDocument — TXT/DOCX to PDF pandoc args', () => {
         const outputPath = await processDocument(TEST_DOCX, 'md', opts);
         outputs.push(outputPath);
 
-        expect(execMock.mock.calls[0][0]).toBe('pandoc');
+        expect(fs.existsSync(outputPath)).toBe(true);
+        const md = fs.readFileSync(outputPath, 'utf-8');
+        // Content must survive the pure-JS round trip.
+        expect(md).toContain('café');
+        expect(md).toContain('नमस्ते दुनिया');
+        expect(md).toContain('😀');
+        // The bundled converter must NOT have shelled out to pandoc.
+        expect(execMock.mock.calls.some((c) => c[0] === 'pandoc')).toBe(false);
     });
 });
 

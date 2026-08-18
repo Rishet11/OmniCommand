@@ -9,6 +9,7 @@ vi.mock('sharp', async (importOriginal) => {
     const sharpMock = vi.fn((input) => {
         if (input === 'throw_error') {
             return {
+                rotate: function() { return this; },
                 jpeg: () => { throw new Error('sharp fail'); },
                 png:  () => { throw new Error('sharp fail'); },
                 webp: () => { throw new Error('sharp fail'); },
@@ -159,18 +160,23 @@ describe('processImage — compression', () => {
         expect(fs.existsSync(outputPath)).toBe(true);
     });
 
-    it('compress JPG to 200kb target uses quality=85 fallback', async () => {
+    it('compress JPG to 200kb lands at/under the requested size', async () => {
         const opts = { actionType: 'compress', compressTarget: '200kb', overwrite: true, quiet: true };
         const outputPath = await processImage(TEST_IMAGE, 'jpg', opts);
         outputs.push(outputPath);
         expect(fs.existsSync(outputPath)).toBe(true);
+        // The whole point of an absolute size target: the output must be ≤ it.
+        expect(fs.statSync(outputPath).size).toBeLessThanOrEqual(200 * 1024);
+        // And no leftover temp probe file from the search.
+        expect(fs.existsSync(outputPath + '.omx-size-probe')).toBe(false);
     });
 
-    it('compress JPG to 2mb target uses quality=85 fallback', async () => {
+    it('compress JPG to 2mb ends at/under the requested size', async () => {
         const opts = { actionType: 'compress', compressTarget: '2mb', overwrite: true, quiet: true };
         const outputPath = await processImage(TEST_IMAGE, 'jpg', opts);
         outputs.push(outputPath);
         expect(fs.existsSync(outputPath)).toBe(true);
+        expect(fs.statSync(outputPath).size).toBeLessThanOrEqual(2 * 1024 * 1024);
     });
 
     it('warns if output is larger than input (already optimized)', async () => {
