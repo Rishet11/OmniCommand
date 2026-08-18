@@ -20,6 +20,7 @@ node generate.mjs
 
 ### Documents
 - `unicode.docx` - Microsoft Word document generated from markdown
+- `table.docx` - DOCX carrying a 3x3 multilingual table (English/Hindi/Chinese)
 - `docx_with_image.docx` - DOCX with embedded 32x32 PNG image
 
 ### PDFs
@@ -52,6 +53,7 @@ All fixtures include comprehensive unicode test data:
 | twocolumn.html | Direct | N/A | 1.4 K |
 | table.html | Direct | N/A | 1.1 K |
 | unicode.docx | Conversion | pandoc | 10.6 K |
+| table.docx | Conversion | pandoc | 10.7 K |
 | docx_with_image.docx | Conversion | pandoc | 11.1 K |
 | unicode.pdf | Print | Chrome | 171 K |
 | twocolumn.pdf | Print | Chrome | 124.5 K |

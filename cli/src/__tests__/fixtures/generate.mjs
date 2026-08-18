@@ -316,6 +316,22 @@ With unicode: ${UNICODE_TEXT}
   }
 }
 
+// Generate table.docx (a docx carrying a multilingual table) via pandoc
+function generateTableDocx() {
+  const htmlPath = path.join(__dirname, 'table.html');
+  const docxPath = path.join(__dirname, 'table.docx');
+
+  try {
+    execSync(`pandoc "${htmlPath}" -o "${docxPath}"`, { stdio: 'pipe' });
+    const stats = fs.statSync(docxPath);
+    log(`Created table.docx (${stats.size} bytes) via pandoc`);
+    return true;
+  } catch (err) {
+    error(`Could not create table.docx: ${err.message}`);
+    return false;
+  }
+}
+
 // Generate unicode.pdf via Chrome headless
 function generatePdfViaChrome() {
   const htmlPath = path.join(__dirname, 'unicode.html');
@@ -546,6 +562,7 @@ async function main() {
     const pngPath = await generateTinyPng();
 
     generateUnicodeDocx();
+    generateTableDocx();
     generateDocxWithImage(pngPath);
 
     generatePdfViaChrome();
