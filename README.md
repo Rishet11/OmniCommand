@@ -67,9 +67,10 @@ Batch jobs continue when one file fails, then print a summary. Exit code is `0` 
 | Sharp | jpg, jpeg, png, webp, avif, gif, tiff, bmp, ico | jpg, png, webp, avif, gif |
 | FFmpeg | mp4, mov, avi, mkv, webm, flv, 3gp, mp3, wav, aac, flac, m4a, ogg, opus | FFmpeg-supported formats |
 | pdfjs-dist | pdf | md, txt |
-| Pandoc | docx, doc, pptx, xlsx, rtf, txt, md | Pandoc-supported formats |
+| Built-in docx | docx | md, markdown, txt |
+| Pandoc | doc, pptx, xlsx, rtf, txt, md, html, htm | Pandoc-supported formats |
 
-Pandoc is optional and only needed for non-PDF document conversion. Local PDF conversion supports Markdown/text extraction. Use `--refine` for scanned PDFs or richer layout recovery.
+DOCX → Markdown/text is **built in** — it works out of the box with zero extra tools and preserves unicode, emoji, scripts, symbols, and layout (including tables rendered as clean GFM pipe tables). Pandoc is only needed for legacy `.doc`, PPT/Excel, RTF, and richer DOCX targets. Local PDF conversion supports Markdown/text extraction; use `--refine` for scanned PDFs or richer layout recovery.
 
 ## AI OCR and Optional Packages
 

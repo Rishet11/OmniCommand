@@ -36,10 +36,19 @@ OmniCommand stores persistent settings in `~/.config/omx/config.json`.
 OmniCommand includes an MCP server to allow AI agents (like Claude or ChatGPT) to perform file operations.
 
 ### Starting the Server
+MCP requires the optional MCP SDK. If your package manager skipped optional
+dependencies, install them first:
 ```bash
-npx omx-cmd mcp
-# OR
-node path/to/dist/mcp.js
+npm install -g omx-cmd --include=optional
+```
+
+Then run the bundled server over stdio (there is no `omx mcp` subcommand):
+```bash
+# From a local install:
+node node_modules/omx-cmd/dist/mcp.js
+
+# From a global install (macOS/Linux homebrew node):
+node "$(npm root -g)/omx-cmd/dist/mcp.js"
 ```
 
 ### Exposed Tools
@@ -79,8 +88,9 @@ const mdPath = await processDocument('report.pdf', 'md', {
 ```
 
 ### Exported Functions
-- **`processDocument(inputFile, targetFormat, options)`**: Handles PDF extraction and Pandoc conversions.
-- **`processImage(inputFile, targetFormat, options)`**: Handles Sharp-based image processing.
+- **`processDocument(inputFile, targetFormat, options)`**: Handles PDF extraction, built-in DOCX→Markdown/text conversion (no Pandoc required), and Pandoc-based conversion for other document formats.
+- **`convertDocx(inputFile, outputPath, targetFormat, options)`**: Pure-JS DOCX converter (mammoth → rehype/remark GFM Markdown, no Pandoc required). Preserves unicode/emoji/scripts and renders tables as clean aligned pipe tables; also exports `convertDocxToMarkdown`, `convertDocxToText` and `toMarkdown`.
+- **`processImage(inputFile, targetFormat, options)`**: Handles Sharp-based image processing. Absolute compression targets (`200kb`, `2mb`) are honored via quality search.
 - **`processVideo(inputFile, targetFormat, options)`**: Handles FFmpeg-based media processing.
 - **`preflightPDF(inputFile, options)`**: Analyzes a PDF to check if it requires `--refine`.
 
