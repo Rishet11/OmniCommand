@@ -1,6 +1,6 @@
 {
   "name": "omx-cmd",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "The terminal tool for every format. Natural language file conversion.",
   "main": "dist/lib.js",
   "exports": {
@@ -12,7 +12,10 @@
   "files": [
     "dist",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "assets",
+    "DOCS.md",
+    "CONTRIBUTING.md"
   ],
   "bin": {
     "omx": "dist/index.js"
@@ -36,16 +39,22 @@
     "mcp": "node dist/mcp.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "cp ../README.md . && cp ../LICENSE . && npm run build"
+    "prepublishOnly": "cp ../README.md . && cp ../LICENSE . && mkdir -p assets && cp ../assets/hero.png assets/ && cp ../DOCS.md . && cp ../CONTRIBUTING.md . && npm run build"
   },
   "dependencies": {
     "chalk": "^5.3.0",
     "commander": "^12.0.0",
     "ffmpeg-static": "5.2.0",
+    "mammoth": "^1.12.1",
     "ora": "^8.0.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.1.392",
+    "rehype-parse": "^9.0.1",
+    "rehype-remark": "^10.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-stringify": "^11.0.0",
     "sharp": "^0.33.3",
+    "unified": "^11.0.5",
     "zod": "^4.3.6"
   },
   "optionalDependencies": {
