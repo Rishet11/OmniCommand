@@ -6,18 +6,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). This pr
 
 ---
 
-## [Unreleased]
+## [1.1.0] — 2026-08-18
 
 ### Added
 - First-class batch operations for convert, compress, trim, extract, and resize commands.
 - Shell completion generation for bash, zsh, and fish via `omx completion <shell>`.
 - FFmpeg progress parsing for long media jobs with percent, ETA, and output size when available.
 - Exported TypeScript interfaces and a stable package library entrypoint.
+- Bundled pure-JavaScript DOCX→Markdown/text converter (`convertDocx`) that needs no external Pandoc, preserves unicode/emoji/complex scripts, and renders tables as clean aligned GFM pipe tables (via mammoth → rehype/remark, replacing the previous turndown-based HTML conversion).
+- PDF→Markdown now detects simple aligned tables and renders them as GFM pipe tables (heuristic; scanned or complex layouts still use `--refine`).
+- Image conversion/compression now respects EXIF orientation so camera photos don't come out rotated.
 
 ### Changed
 - Gemini OCR and MCP SDK packages are now optional/lazy-loaded so standard offline conversion installs stay lighter.
 - Documentation now consistently distinguishes OmniCommand the product, `omx-cmd` the npm package, and `omx` the terminal binary.
 - The root website is documented as a landing/demo page, not a hosted converter UI.
+- DOCX→Markdown/text now uses the built-in converter by default (with Pandoc as a fallback); Pandoc is only required for legacy `.doc`, PPT/Excel, and RTF.
+- Image compression with an absolute size target (`200kb`, `2mb`) now actually lands at/under the requested size via a quality search instead of a fixed-quality guess.
+
+## [Unreleased]
 
 ---
 
