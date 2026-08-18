@@ -1,11 +1,10 @@
-import { PDFDocument } from 'pdf-lib';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import * as fs from 'fs';
 import path from 'path';
 import chalk from 'chalk';
 import { getConfig } from '../utils/config.js';
 import { execFile } from 'child_process';
 import type { ProcessOptions } from '../types.js';
+import { convertDocx } from './docx.js';
 
 function normalizeDocumentFormat(targetFormat: string) {
     const format = targetFormat.toLowerCase().replace(/^\./, '');
@@ -130,11 +129,35 @@ export async function processDocument(inputFile: string, targetFormat: string, o
             if (!isLocalPdfTargetSupported(normalizedTarget)) {
                 throw new Error(`Local PDF conversion to ${normalizedTarget} is not supported. Use --refine or choose md/txt.`);
             }
-            const text = await extractTextFromPdf(inputFile, options);
+            const text = await extractTextFromPdf(inputFile, normalizedTarget === 'md', options.quiet, options.json);
             fs.writeFileSync(outputPath, text);
         } catch (error: any) {
             throw new Error(`Local PDF Extraction failed: ${error.message}`);
         }
+    } else if (ext === '.docx' && (normalizedTarget === 'md' || normalizedTarget === 'txt')) {
+        // Built-in JS converter: no external Pandoc required, preserves
+        // unicode/emoji/scripts and renders tables as clean GFM pipe tables.
+        // If it cannot handle a particular file we fall back to Pandoc below.
+        try {
+            await convertDocx(inputFile, outputPath, normalizedTarget, options);
+            // JS path may be skipped entirely if the converter deliberately
+            // chose to do nothing (its result string is empty) - treat that
+            // as complete only when the output file actually exists.
+            if (fs.existsSync(outputPath)) return outputPath;
+        } catch (jsError: any) {
+            if (!options.quiet && !options.json) {
+                console.warn(chalk.yellow(`\nℹ️  Built-in converter could not process this .docx (${jsError.message});\n   Falling back to Pandoc.\n`));
+            }
+            // Remove any *_media dir the JS converter may have left behind so
+            // Pandoc starts from a clean slate (it re-extracts to the same dir).
+            const jsm = path.join(parsed.dir, parsed.name) + '_media';
+            try { if (fs.existsSync(jsm)) fs.rmSync(jsm, { recursive: true, force: true }); } catch { /* ignore */ }
+        }
+    }
+
+    if (ext === '.pdf') {
+        // Standard Local Pandoc Execution is not used for PDF; handled above.
+        return outputPath;
     } else {
         // Standard Local Pandoc Execution for Word, PPT, etc.
         try {
@@ -181,6 +204,7 @@ export async function processDocument(inputFile: string, targetFormat: string, o
 
 async function compressPdf(inputFile: string, outputPath: string, options: ProcessOptions) {
     const existingPdfBytes = fs.readFileSync(inputFile);
+    const { PDFDocument } = await import('pdf-lib');
     
     // Load the PDF
     const pdfDoc = await PDFDocument.load(existingPdfBytes);
@@ -229,7 +253,163 @@ function expandLigatures(text: string): string {
     return text.replace(/[ﬀ-ﬄ]/g, (ch) => LIGATURE_MAP[ch] ?? ch);
 }
 
-async function extractTextFromPdf(filepath: string, options?: Pick<ProcessOptions, 'quiet' | 'json'>): Promise<string> {
+interface PdfItem { str: string; x0: number; x1: number; y: number; }
+interface PdfWord { text: string; x0: number; x1: number; }
+interface PdfLine { y: number; words: PdfWord[]; from: number; to: number; }
+
+// Group glyph runs into word-cells (join abutting runs, split on real gaps),
+// then into visual lines, preserving word geometry for table detection.
+export function buildPdfLines(items: PdfItem[]): PdfLine[] {
+    const groups = new Map<number, PdfItem[]>();
+    for (const it of items) {
+        const key = Math.round(it.y * 2) / 2;
+        const arr = groups.get(key);
+        if (arr) arr.push(it); else groups.set(key, [it]);
+    }
+    const lines: PdfLine[] = [];
+    for (const [key, arr] of groups) {
+        arr.sort((a, b) => a.x0 - b.x0);
+        const words: PdfWord[] = [];
+        let cur: PdfWord | null = null;
+        for (const it of arr) {
+            const text = it.str.trim();
+            // Whitespace-only runs are just separators between words; close the
+            // current word so the next real word starts a fresh cell. Words are
+            // stored trimmed so joining them with ' ' yields exactly one space
+            // ("São" + "Paulo" -> "São Paulo", not "São  Paulo").
+            if (text === '') { cur = null; continue; }
+            if (cur && it.x0 - cur.x1 <= 1) {
+                cur.text += text;
+                cur.x1 = Math.max(cur.x1, it.x1);
+            } else {
+                cur = { text, x0: it.x0, x1: it.x1 };
+                words.push(cur);
+            }
+        }
+        lines.push({ y: key, words, from: 0, to: 0 });
+    }
+    lines.sort((a, b) => a.y - b.y);
+    lines.forEach((l, i) => { l.from = i; l.to = i; });
+    return lines;
+}
+
+// Merge physical lines that are vertically very close (e.g. different-script
+// cells with slightly different baselines) into one logical table row, and
+// remember which physical lines each row spanned.
+const PDF_ROW_Y_TOL = 8;
+export function mergePdfRows(lines: PdfLine[]): PdfLine[] {
+    const rows: PdfLine[] = [];
+    for (const line of lines) {
+        const last = rows[rows.length - 1];
+        if (last && line.y - last.y <= PDF_ROW_Y_TOL) {
+            last.words.push(...line.words);
+            last.words.sort((a, b) => a.x0 - b.x0);
+            last.to = line.to;
+            last.y = Math.max(last.y, line.y);
+        } else {
+            rows.push({ y: line.y, words: line.words.slice(), from: line.from, to: line.to });
+        }
+    }
+    return rows;
+}
+
+export const PDF_COL_X_TOL = 3;
+const PDF_MIN_TABLE_ROWS = 3;
+
+// Column x-positions: cluster every word's left edge, then keep only clusters
+// "supported" by >=3 different lines (a real repeating column). Prose and
+// two-column layouts don't put every row across every column.
+export function findPdfColumns(lines: PdfLine[]): number[] {
+    const xs: number[] = [];
+    for (const l of lines) for (const w of l.words) if (w.text.trim() !== '') xs.push(w.x0);
+    xs.sort((a, b) => a - b);
+    const seeds: number[] = [];
+    for (const x of xs) {
+        const last = seeds[seeds.length - 1];
+        if (last !== undefined && x - last <= PDF_COL_X_TOL) seeds[seeds.length - 1] = last;
+        else seeds.push(x);
+    }
+    const cols: number[] = [];
+    for (const c of seeds) {
+        let support = 0;
+        for (const l of lines) if (l.words.some((w) => w.text.trim() !== '' && Math.abs(w.x0 - c) <= PDF_COL_X_TOL)) support++;
+        if (support >= PDF_MIN_TABLE_ROWS) cols.push(c);
+    }
+    return cols;
+}
+
+function lineHitsAllColumns(line: PdfLine, cols: number[]): boolean {
+    for (const c of cols) if (!line.words.some((w) => Math.abs(w.x0 - c) <= PDF_COL_X_TOL)) return false;
+    return true;
+}
+
+// Detect maximal runs of >=3 consecutive lines that each span across ALL
+// detected columns (a genuine table row). A line in two-column prose occupies
+// only one column, so it does not satisfy this.
+export function findPdfTables(lines: PdfLine[]): Array<{ start: number; end: number; columns: number[] }> {
+    const cols = findPdfColumns(lines);
+    if (cols.length < 2) return [];
+    const tables: Array<{ start: number; end: number; columns: number[] }> = [];
+    let i = 0;
+    while (i < lines.length) {
+        if (!lineHitsAllColumns(lines[i], cols)) { i++; continue; }
+        let j = i;
+        while (j < lines.length && lineHitsAllColumns(lines[j], cols)) j++;
+        if (j - i >= PDF_MIN_TABLE_ROWS) { tables.push({ start: i, end: j - 1, columns: cols }); i = j; }
+        else i++;
+    }
+    return tables;
+}
+
+// Split a table row's words into cells by mapping each word to the column it
+// starts under. Multi-word (and broken-glyph) cells are joined correctly.
+export function pdfRowCells(line: PdfLine, cols: number[]): string[] {
+    const cells: string[] = cols.map(() => '');
+    for (const w of line.words) {
+        let col = cols.length - 1;
+        for (let k = 0; k < cols.length; k++) {
+            col = k;
+            if (w.x0 < cols[k]) { col = Math.max(0, k - 1); break; }
+        }
+        cells[col] = (cells[col] ? cells[col] + ' ' : '') + w.text;
+    }
+    return cells;
+}
+
+export function renderMarkdownTable(rows: string[][]): string {
+    const cols = rows.reduce((m, r) => Math.max(m, r.length), 0);
+    if (cols === 0) return '';
+    const esc = (s: string) => (s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+    let out = '| ' + Array.from({ length: cols }, (_, c) => esc(rows[0][c] ?? '')).join(' | ') + ' |\n';
+    out += '| ' + Array.from({ length: cols }, () => '---').join(' | ') + ' |\n';
+    for (let r = 1; r < rows.length; r++) out += '| ' + Array.from({ length: cols }, (_, c) => esc(rows[r][c] ?? '')).join(' | ') + ' |\n';
+    return out;
+}
+
+function toPageText(items: PdfItem[], asMarkdown: boolean): string {
+    const lines = buildPdfLines(items);
+    if (!asMarkdown) return lines.map((l) => l.words.map((w) => w.text).join(' ')).join('\n') + '\n';
+    const logical = mergePdfRows(lines);
+    const tables = findPdfTables(logical);
+    let out = '';
+    let t = 0;
+    for (let ri = 0; ri < logical.length; ri++) {
+        if (t < tables.length && ri === tables[t].start) {
+            const rows: string[][] = [];
+            for (let r = tables[t].start; r <= tables[t].end; r++) rows.push(pdfRowCells(logical[r], tables[t].columns));
+            out += '\n' + renderMarkdownTable(rows) + '\n\n';
+            ri = tables[t].end;
+            t++;
+        } else {
+            // Non-table: reproduce the original physical lines of this logical row.
+            for (let p = logical[ri].from; p <= logical[ri].to; p++) out += lines[p].words.map((w) => w.text).join(' ') + '\n';
+        }
+    }
+    return out;
+}
+
+async function extractTextFromPdf(filepath: string, asMarkdown: boolean, quiet = false, json = false): Promise<string> {
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const data = new Uint8Array(fs.readFileSync(filepath));
     const doc = await getDocument({ data, useSystemFonts: true }).promise;
     let fullText = "";
@@ -237,52 +417,16 @@ async function extractTextFromPdf(filepath: string, options?: Pick<ProcessOption
     for (let i = 1; i <= doc.numPages; i++) {
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
-
-        let pageText = "";
-        let prevEndX: number | null = null;
-        let prevEndY: number | null = null;
-
+        const items: PdfItem[] = [];
         for (const item of content.items) {
             if (!('str' in item)) continue;
-            const str = item.str;
-            const transform = 'transform' in item ? item.transform : null;
-            const x = transform ? transform[4] : null;
-            const y = transform ? transform[5] : null;
-            const width = 'width' in item ? item.width : 0;
-
-            if (prevEndX !== null && x !== null && y !== null) {
-                if (prevEndY !== null && Math.abs(y - prevEndY) > 2) {
-                    // New line: pdf.js emits explicit "" hasEOL markers too,
-                    // but this catches line breaks within the same item run.
-                    pageText += "\n";
-                } else if (x - prevEndX > 1) {
-                    // A real horizontal gap between glyph runs: treat as a
-                    // word/space boundary. Chrome-printed PDFs split words
-                    // into many small text items that abut exactly (no gap),
-                    // so joining unconditionally with " " previously inserted
-                    // a space between every glyph run, mangling words like
-                    // "café" and "São Paulo" into single letters.
-                    if (!pageText.endsWith(" ") && !str.startsWith(" ")) {
-                        pageText += " ";
-                    }
-                }
-            }
-
-            pageText += str;
-
-            if (str.length > 0 && x !== null && width) {
-                prevEndX = x + width;
-                prevEndY = y;
-            }
-
-            if ('hasEOL' in item && item.hasEOL) {
-                pageText += "\n";
-                prevEndX = null;
-                prevEndY = null;
-            }
+            const t = 'transform' in item ? item.transform : null;
+            const w = 'width' in item ? item.width : 0;
+            const x = t ? t[4] : NaN, y = t ? t[5] : NaN;
+            if (Number.isNaN(x) || Number.isNaN(y)) continue;
+            items.push({ str: item.str, x0: x, x1: x + w, y });
         }
-
-        fullText += pageText + "\n\n";
+        fullText += toPageText(items, asMarkdown) + "\n";
     }
 
     // NUL bytes mean the PDF font had no ToUnicode mapping for some glyphs
@@ -297,7 +441,7 @@ async function extractTextFromPdf(filepath: string, options?: Pick<ProcessOption
     fullText = expandLigatures(fullText.normalize('NFC'));
 
     const charsPerPage = fullText.length / doc.numPages;
-    if ((hasLostGlyphs || charsPerPage < 20) && !options?.quiet && !options?.json) {
+    if ((hasLostGlyphs || charsPerPage < 20) && !quiet && !json) {
         console.warn(chalk.yellow(
             "\n⚠️ Warning: Some characters could not be extracted from this PDF\n" +
             "  (missing font-to-unicode mappings, common with Hindi/Chinese/Arabic text).\n" +
@@ -316,6 +460,7 @@ export async function preflightPDF(filepath: string, options: Pick<ProcessOption
         return true; 
     }
 
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const data = new Uint8Array(fs.readFileSync(filepath));
     const doc = await getDocument({ data, useSystemFonts: true }).promise;
     
