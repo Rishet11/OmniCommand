@@ -149,7 +149,12 @@ export async function processVideo(inputFile: string, targetFormat: string, opti
     const binaryPath = ffmpegPath as unknown as string;
 
     if (!binaryPath) {
-        throw new Error(`ffmpeg binary not found in ffmpeg-static.`);
+        throw new Error(
+            "FFmpeg is unavailable for your platform (ffmpeg-static has no bundled build).\n" +
+            "Fix: install FFmpeg system-wide, then run omx doctor to verify:\n" +
+            "  macOS:    brew install ffmpeg\n" +
+            "  Debian/Ubuntu: sudo apt install ffmpeg"
+        );
     }
 
     return new Promise((resolve, reject) => {
