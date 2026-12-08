@@ -50,7 +50,7 @@ Parsing is rule-based. Commander reads the subcommand and flags, and `omx` uses 
 
 | Command | What it does |
 |---|---|
-| `omx convert report.pdf to markdown` | Extracts PDF text locally into `report_convert.md`. |
+| `omx convert report.pdf to markdown` | Extracts PDF text locally into `report_convert.md`. Local conversion requires at least 50 extractable characters across the first three pages. |
 | `omx compress photo.png to 50%` | Uses `50%` to set the WebP encoding quality and writes `photo_compress.webp`. |
 | `omx trim podcast.mp3 from 0:30 to 1:45` | Passes the start and end times to FFmpeg and writes `podcast_trim.mp3`. |
 | `omx extract audio from recording.mp4` | Exports the audio track as `recording_extract.mp3`. |
