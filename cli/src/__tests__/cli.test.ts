@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeAll } from 'vitest';
 import { spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
+import sharp from 'sharp';
 
 // Integration tests: spawns the actual built CLI binary
 const CLI = path.resolve('./dist/index.js');
@@ -23,6 +24,15 @@ function runCLI(args: string[]): { exitCode: number; stdout: string; stderr: str
         stderr: result.stderr ?? '',
     };
 }
+
+// This file must create its own image fixture; it cannot rely on another test file having written it.
+beforeAll(async () => {
+    if (!fs.existsSync(TEST_IMAGE)) {
+        await sharp({
+            create: { width: 100, height: 100, channels: 3, background: { r: 100, g: 150, b: 200 } }
+        }).png().toFile(TEST_IMAGE);
+    }
+});
 
 const outputs: string[] = [];
 afterEach(() => {
