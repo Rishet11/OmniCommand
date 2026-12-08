@@ -1,12 +1,14 @@
-import { describe, it, expect, afterEach, beforeAll } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeAll } from 'vitest';
 import { spawnSync } from 'child_process';
+import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import sharp from 'sharp';
 
 // Integration tests: spawns the actual built CLI binary
 const CLI = path.resolve('./dist/index.js');
-const TEST_IMAGE = path.resolve('./test_image.png');
+let FIXTURES_DIR: string;
+let TEST_IMAGE: string;
 const TEST_AUDIO = path.resolve('./test_audio.mp3');
 
 // Helper: run CLI synchronously and return { exitCode, stdout, stderr }
@@ -25,13 +27,16 @@ function runCLI(args: string[]): { exitCode: number; stdout: string; stderr: str
     };
 }
 
-// This file must create its own image fixture; it cannot rely on another test file having written it.
 beforeAll(async () => {
-    if (!fs.existsSync(TEST_IMAGE)) {
-        await sharp({
-            create: { width: 100, height: 100, channels: 3, background: { r: 100, g: 150, b: 200 } }
-        }).png().toFile(TEST_IMAGE);
-    }
+    FIXTURES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'omx-cli-'));
+    TEST_IMAGE = path.join(FIXTURES_DIR, 'test_image.png');
+    await sharp({
+        create: { width: 100, height: 100, channels: 3, background: { r: 100, g: 150, b: 200 } }
+    }).png().toFile(TEST_IMAGE);
+});
+
+afterAll(() => {
+    if (FIXTURES_DIR) fs.rmSync(FIXTURES_DIR, { recursive: true, force: true });
 });
 
 const outputs: string[] = [];
@@ -40,6 +45,10 @@ afterEach(() => {
         if (fs.existsSync(f)) fs.unlinkSync(f);
     }
     outputs.length = 0;
+});
+
+it('uses an image fixture outside the CLI working directory', () => {
+    expect(path.dirname(TEST_IMAGE)).not.toBe(process.cwd());
 });
 
 // ---------------------------------------------------------------------------
