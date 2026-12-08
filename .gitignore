@@ -12,6 +12,7 @@ package-lock.json
 # Temporary test files
 test*.*
 test *.*
+/cli/__*_test.png
 
 # Internal Documents and Reports
 OmniCommand_PRD_v5_FINAL.md

@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { processImage } from '../engines/image.js';
 import sharp from 'sharp';
@@ -21,37 +22,26 @@ vi.mock('sharp', async (importOriginal) => {
     return { default: sharpMock };
 });
 
-const FIXTURES_DIR = path.resolve('./');
-const TEST_IMAGE = path.join(FIXTURES_DIR, 'test_image.png');
-
-// Paths to generated fixtures
-const TRANSPARENT_PNG = path.join(FIXTURES_DIR, '__transparent_test.png');
-const TINY_PNG       = path.join(FIXTURES_DIR, '__tiny_test.png');
-
+let FIXTURES_DIR: string;
+let TEST_IMAGE: string;
+let TRANSPARENT_PNG: string;
 const outputs: string[] = [];
 
-// Create small fixture images used in several tests
-beforeEach(async () => {
-    // Primary 100×100 opaque PNG — used across the conversion/compression suite
-    if (!fs.existsSync(TEST_IMAGE)) {
-        await sharp({
-            create: { width: 100, height: 100, channels: 3, background: { r: 100, g: 150, b: 200 } }
-        }).png().toFile(TEST_IMAGE);
-    }
+beforeAll(async () => {
+    FIXTURES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'omx-image-'));
+    TEST_IMAGE = path.join(FIXTURES_DIR, 'test_image.png');
+    TRANSPARENT_PNG = path.join(FIXTURES_DIR, '__transparent_test.png');
 
-    // Tiny 1×1 white PNG — used for "already optimized" warning test
-    if (!fs.existsSync(TINY_PNG)) {
-        await sharp({
-            create: { width: 1, height: 1, channels: 3, background: { r: 255, g: 255, b: 255 } }
-        }).png().toFile(TINY_PNG);
-    }
+    await sharp({
+        create: { width: 100, height: 100, channels: 3, background: { r: 100, g: 150, b: 200 } }
+    }).png().toFile(TEST_IMAGE);
+    await sharp({
+        create: { width: 20, height: 20, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 0.5 } }
+    }).png().toFile(TRANSPARENT_PNG);
+});
 
-    // 20×20 semi-transparent PNG — used for transparent-to-JPG test
-    if (!fs.existsSync(TRANSPARENT_PNG)) {
-        await sharp({
-            create: { width: 20, height: 20, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 0.5 } }
-        }).png().toFile(TRANSPARENT_PNG);
-    }
+afterAll(() => {
+    if (FIXTURES_DIR) fs.rmSync(FIXTURES_DIR, { recursive: true, force: true });
 });
 
 afterEach(() => {
