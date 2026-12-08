@@ -44,6 +44,20 @@ omx resize photo.png to 800px
 
 PNG compression automatically writes WebP output because PNG is lossless and usually cannot be meaningfully recompressed as PNG.
 
+## How commands are understood
+
+Parsing is rule-based. Commander reads the subcommand and flags, and `omx` uses fixed separators such as `to` and `from` to find the inputs and targets. File extensions select the conversion engine.
+
+| Command | What it does |
+|---|---|
+| `omx convert report.pdf to markdown` | Extracts PDF text locally into `report_convert.md`. |
+| `omx compress photo.png to 50%` | Uses `50%` to set the WebP encoding quality and writes `photo_compress.webp`. |
+| `omx trim podcast.mp3 from 0:30 to 1:45` | Passes the start and end times to FFmpeg and writes `podcast_trim.mp3`. |
+| `omx extract audio from recording.mp4` | Exports the audio track as `recording_extract.mp3`. |
+| `omx resize photo.png to 800px` | Sets a maximum width of 800 pixels and writes `photo_resize.png`. |
+
+The optional `--refine` flag uploads a PDF to Gemini for optical character recognition (OCR).
+
 ## Batch Operations
 
 All file-processing commands accept multiple input files before the natural-language separator:
@@ -74,7 +88,7 @@ DOCX → Markdown/text is **built in** — it works out of the box with zero ext
 
 ## AI OCR and Optional Packages
 
-`--refine` uploads the document to Gemini Vision OCR. It is opt-in and requires a Gemini API key:
+`--refine` requires a Gemini API key and the optional `@google/genai` package.
 
 ```bash
 omx config set GEMINI_API_KEY your-api-key-here
